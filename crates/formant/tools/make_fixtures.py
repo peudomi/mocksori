@@ -6,7 +6,7 @@ out = sys.argv[1]
 def vowel_seq(f0_start, f0_end, vowels, dur_each, fs):
     parts = []
     for (f1, f2, f3) in vowels:
-        kg = call("Create KlattGrid from vowel", "v", dur_each, f0_start, f1, 50, f2, 70, f3, 110, 4000, 0.1, 0.03)
+        kg = call("Create KlattGrid from vowel", "v", dur_each, f0_start, f1, 50, f2, 70, f3, 110, 3500, 0.05, 1000)
         # glide the pitch to make the source less trivial
         call(kg, "Remove pitch points between", 0, dur_each)
         call(kg, "Add pitch point", 0, f0_start)

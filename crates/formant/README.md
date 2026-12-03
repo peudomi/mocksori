@@ -32,11 +32,11 @@ Test sounds are KlattGrid vowels (`tools/make_fixtures.py`) covering all three r
 
 | file | path | max dF | max dB |
 |---|---|---|---|
-| male_44k | downsample | 2.3e-7 Hz | 1.6e-7 Hz |
-| female_44k (+noise) | downsample | 9.8e-10 Hz | 6.7e-10 Hz |
-| glide_16k | downsample | 1.2e-8 Hz | 2.7e-8 Hz |
-| low_5500 | upsample x2 | 6.8e-10 Hz | 2.7e-10 Hz |
-| same_11k | none | 1.4e-9 Hz | 1.5e-9 Hz |
+| male_44k | downsample | 3.5e-11 Hz | 3.7e-11 Hz |
+| female_44k (+noise) | downsample | 2.3e-11 Hz | 3.0e-11 Hz |
+| glide_16k | downsample | 9.6e-12 Hz | 1.2e-11 Hz |
+| low_5500 | upsample x2 | 6.2e-10 Hz | 6.9e-10 Hz |
+| same_11k | none | 1.0e-11 Hz | 3.6e-11 Hz |
 | noise_22k | downsample | 0.84 Hz | 3.0 Hz |
 
 Frame count, frame times and the number of formants per frame match exactly in all files.
@@ -47,6 +47,13 @@ Praat to 3e-16.
 
 Note: Parselmouth 0.4.x bundles Praat 6.1.38 (2021), whose downsampling differs from current Praat
 by up to ~18 Hz on these voiced test files; compare against a current Praat build, not Parselmouth.
+
+## Live (tail) analysis
+
+`realtime::analyze_tail` runs the same pipeline on the newest 200 ms of audio and reports the frame
+centred 40 ms before the newest sample. Against a whole-file analysis (`examples/tail_vs_full.rs`,
+whole-file track linearly interpolated to the tail frame's time) on the voiced fixtures:
+median deviation 0.05-1.5 Hz, 95th percentile 0.5-15 Hz (worst: F3 of male_44k).
 
 ## Usage
 

@@ -8,6 +8,7 @@
 
 pub mod fft;
 pub mod lpc;
+pub mod realtime;
 pub mod roots;
 pub mod sound;
 pub mod xf;
