@@ -1,10 +1,33 @@
 # mocksori
 
-Real-time formant visualisation for voice practice (planned), built on a faithful Rust port of
-Praat's formant analysis.
+Live vowel chart (F1 x F2) for voice practice, with reference recordings overlaid,
+built on a faithful Rust port of Praat's formant analysis.
+
+![screenshot](docs/screenshot.png)
 
 | crate | what |
 |---|---|
 | [`crates/formant`](crates/formant) | Port of Praat's `Sound: To Formant (burg)`, verified against Praat 7.0.03 |
+| [`crates/mocksori`](crates/mocksori) | egui app: microphone input, live F1-F2 chart, reference overlay, median comparison |
+
+## Running
+
+    cargo run --release -p mocksori                                   # microphone
+    cargo run --release -p mocksori -- ref1.wav ref2.wav              # preload references
+    cargo run --release -p mocksori -- --simulate input.wav ref.wav   # file instead of mic (loops)
+
+Linux needs ALSA headers to build (`libasound2-dev` on Debian/Ubuntu).
+
+## How it works
+
+- Every 10 ms the newest 200 ms of input goes through the same pipeline as Praat's
+  `To Formant (burg): 0, 5, <ceiling>, 0.025, 50`; the frame 40 ms before the newest sample is shown.
+  That tracks a whole-file analysis within ~1 Hz median (details in `crates/formant/README.md`).
+- References (WAV, any channel count) are analysed once as whole files and re-analysed when the
+  formant ceiling changes. Use the same ceiling for live input and references.
+- Gate: live frames below an absolute level, reference frames more than N dB below the file's
+  loudest frame, and frames with B1 or B2 above a limit are hidden and excluded from medians.
+- The comparison table pools all vowels in the window, so it is only meaningful when live input
+  and reference contain the same vowel or text.
 
 License: GPL-3.0-or-later (the formant crate is derived from Praat).
