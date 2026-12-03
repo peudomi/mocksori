@@ -57,8 +57,13 @@ impl Gate {
     }
 }
 
+const STORAGE_DEVICE_KEY: &str = "input_device_id";
+
 struct App {
     simulate: Option<std::path::PathBuf>,
+    /// Available microphones and the chosen one (`None` = system default).
+    devices: Vec<audio::InputDeviceInfo>,
+    device_id: Option<String>,
     shared: Arc<Shared>,
     capture: Option<audio::Capture>,
     status: String,
@@ -85,8 +90,11 @@ impl App {
             running: Default::default(),
             last_cost: Mutex::new(Duration::ZERO),
         });
+        let device_id = cc.storage.and_then(|s| s.get_string(STORAGE_DEVICE_KEY)).filter(|s| !s.is_empty());
         let mut app = App {
             simulate: args.simulate,
+            devices: audio::list_inputs(),
+            device_id,
             shared,
             capture: None,
             status: String::new(),
@@ -113,7 +121,15 @@ impl App {
     fn start_capture(&mut self, ctx: &egui::Context) {
         let started = match &self.simulate {
             Some(p) => audio::simulate(p),
-            None => audio::start(),
+            None => match audio::start(self.device_id.as_deref()) {
+                // A remembered device may be unplugged: fall back to the default input.
+                Err(e) if self.device_id.is_some() => {
+                    eprintln!("{e}; falling back to default input");
+                    self.device_id = None;
+                    audio::start(None)
+                }
+                r => r,
+            },
         };
         match started {
             Ok(cap) => {
@@ -130,6 +146,42 @@ impl App {
     fn stop_capture(&mut self) {
         self.shared.running.store(false, Ordering::Relaxed);
         self.capture = None;
+        // Let the old analysis thread see the flag before a new one starts.
+        std::thread::sleep(analysis::HOP * 2);
+    }
+
+    fn device_picker(&mut self, ui: &mut egui::Ui) {
+        if self.simulate.is_some() {
+            return;
+        }
+        let label = |d: &audio::InputDeviceInfo| {
+            if d.is_default { format!("{} (default)", d.name) } else { d.name.clone() }
+        };
+        let current = match &self.device_id {
+            None => "System default".to_owned(),
+            Some(id) => self.devices.iter().find(|d| &d.id == id).map(label).unwrap_or_else(|| id.clone()),
+        };
+        let mut chosen = self.device_id.clone();
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("input_device")
+                .selected_text(current)
+                .width(240.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut chosen, None, "System default");
+                    for d in &self.devices {
+                        ui.selectable_value(&mut chosen, Some(d.id.clone()), label(d));
+                    }
+                });
+            if ui.button("⟳").on_hover_text("Rescan devices").clicked() {
+                self.devices = audio::list_inputs();
+            }
+        });
+        if chosen != self.device_id {
+            self.device_id = chosen;
+            let ctx = ui.ctx().clone();
+            self.stop_capture();
+            self.start_capture(&ctx);
+        }
     }
 
     fn live_points(&self) -> Vec<LivePoint> {
@@ -146,6 +198,7 @@ impl App {
 
     fn side_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("Input");
+        self.device_picker(ui);
         ui.label(&self.status);
         ui.horizontal(|ui| {
             if self.capture.is_some() {
@@ -393,6 +446,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string(STORAGE_DEVICE_KEY, self.device_id.clone().unwrap_or_default());
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::Panel::left("controls").default_size(330.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));

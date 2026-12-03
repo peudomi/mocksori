@@ -90,16 +90,52 @@ pub fn simulate(path: &std::path::Path) -> Result<Capture, String> {
     })
 }
 
-pub fn start() -> Result<Capture, String> {
+/// An input device as shown in the device picker.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputDeviceInfo {
+    /// Stable cpal device id (string form), used to reopen the device and to persist the choice.
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+/// Lists the input devices of the default host. The default device comes first.
+pub fn list_inputs() -> Vec<InputDeviceInfo> {
     let host = cpal::default_host();
-    let device = host.default_input_device().ok_or("no input device")?;
+    let default_id = host.default_input_device().and_then(|d| d.id().ok()).map(|id| id.to_string());
+    let mut out: Vec<InputDeviceInfo> = host
+        .input_devices()
+        .map(|devs| {
+            devs.filter_map(|d| {
+                let id = d.id().ok()?.to_string();
+                let name = d.description().map(|x| x.name().to_owned()).unwrap_or_else(|_| id.clone());
+                Some(InputDeviceInfo { is_default: Some(&id) == default_id.as_ref(), id, name })
+            })
+            .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by_key(|d| !d.is_default);
+    out
+}
+
+/// Starts capturing from the device with `device_id`, or from the default input if `None`.
+pub fn start(device_id: Option<&str>) -> Result<Capture, String> {
+    let host = cpal::default_host();
+    let device = match device_id {
+        Some(id) => {
+            let parsed: cpal::DeviceId = id.parse().map_err(|e| format!("bad device id {id}: {e}"))?;
+            host.device_by_id(&parsed).ok_or_else(|| format!("input device not found: {id}"))?
+        }
+        None => host.default_input_device().ok_or("no input device")?,
+    };
     let device_name = device
         .description()
-        .map(|d| d.to_string())
-        .unwrap_or_else(|_| "default input".into());
+        .map(|d| d.name().to_owned())
+        .unwrap_or_else(|_| "input".into());
     let config = device.default_input_config().map_err(|e| e.to_string())?;
     let sample_rate = config.sample_rate() as f64;
     let channels = config.channels() as usize;
+    let device_name = format!("{device_name} ({channels} ch)");
     let ring = Arc::new(Mutex::new(Ring {
         samples: VecDeque::new(),
         capacity: (sample_rate * 2.0) as usize,
