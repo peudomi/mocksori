@@ -7,7 +7,7 @@ mod reference;
 use analysis::{LivePoint, Shared};
 use eframe::egui::{self, Color32};
 use egui_plot::{Legend, Line, MarkerShape, Plot, PlotPoints, Points};
-use formant::realtime::TailConfig;
+use formant::realtime::{PitchTailConfig, TailConfig};
 use reference::Reference;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -80,6 +80,7 @@ impl App {
     fn new(cc: &eframe::CreationContext<'_>, args: Args) -> Self {
         let shared = Arc::new(Shared {
             config: Mutex::new(TailConfig::default()),
+            pitch_config: Mutex::new(PitchTailConfig::default()),
             track: Mutex::new(Default::default()),
             running: Default::default(),
             last_cost: Mutex::new(Duration::ZERO),
@@ -228,14 +229,19 @@ impl App {
         let recent: Vec<&LivePoint> =
             live.iter().filter(|p| now - p.t <= self.summary_seconds && self.live_pass(p)).collect();
         let live_med: [f64; 3] = std::array::from_fn(|k| median(recent.iter().map(|p| p.f[k])));
+        let live_f0 = median(
+            live.iter().filter(|p| now - p.f0_t <= self.summary_seconds && p.db >= self.gate.live_db).map(|p| p.f0),
+        );
 
         egui::Grid::new("summary").striped(true).show(ui, |ui| {
             ui.label("");
+            ui.label("F0");
             for k in 1..=3 {
                 ui.label(format!("F{k}"));
             }
             ui.end_row();
             ui.colored_label(LIVE_COLOR, format!("live ({})", recent.len()));
+            ui.label(fmt_hz(live_f0));
             for v in live_med {
                 ui.label(fmt_hz(v));
             }
@@ -244,12 +250,16 @@ impl App {
                 let max_db = r.max_db();
                 let frames: Vec<_> = r.frames.iter().filter(|f| self.ref_pass(r, f, max_db)).collect();
                 let med: [f64; 3] = std::array::from_fn(|k| median(frames.iter().map(|f| f.f[k])));
+                let ref_f0 = median(r.f0.iter().copied());
                 ui.colored_label(REF_COLORS[i % REF_COLORS.len()], format!("{} ({})", r.name, frames.len()));
+                ui.label(fmt_hz(ref_f0));
                 for v in med {
                     ui.label(fmt_hz(v));
                 }
                 ui.end_row();
                 ui.label("  live - ref");
+                let d0 = 1200.0 * (live_f0 / ref_f0).log2();
+                ui.label(if d0.is_finite() { format!("{d0:+.0} ct") } else { "-".into() });
                 for k in 0..3 {
                     let d = live_med[k] - med[k];
                     ui.label(if d.is_finite() { format!("{d:+.0} ({:+.0}%)", 100.0 * d / med[k]) } else { "-".into() });
@@ -257,7 +267,7 @@ impl App {
                 ui.end_row();
             }
         });
-        ui.label("Medians pool all vowels; compare the same vowel or text for a meaningful diff.");
+        ui.label("F0 difference is in cents (100 ct = 1 semitone). Formant medians pool all vowels; compare the same vowel or text for a meaningful diff.");
     }
 
     fn vowel_chart(&self, ui: &mut egui::Ui, height: f32) {
@@ -315,6 +325,40 @@ impl App {
             });
     }
 
+    fn f0_track(&self, ui: &mut egui::Ui, height: f32) {
+        let live = self.live_points();
+        let now = live.last().map(|p| p.t).unwrap_or(0.0);
+        let window = 5.0;
+        let latest = live.iter().rev().find(|p| p.f0.is_finite() && p.db >= self.gate.live_db).map(|p| p.f0);
+        ui.label(format!("F0 now: {}", latest.map(|f| format!("{f:.0} Hz")).unwrap_or("-".into())));
+        Plot::new("f0_track")
+            .height(height)
+            .y_axis_label("F0 (Hz)")
+            .default_x_bounds(-window, 0.0)
+            .default_y_bounds(50.0, 400.0)
+            .legend(Legend::default())
+            .allow_drag(false)
+            .allow_zoom(false)
+            .allow_scroll(false)
+            .show(ui, |plot| {
+                for (i, r) in self.references.iter().enumerate().filter(|(_, r)| r.visible) {
+                    let m = median(r.f0.iter().copied());
+                    if m.is_finite() {
+                        plot.hline(
+                            egui_plot::HLine::new(format!("{} median", r.name), m)
+                                .color(REF_COLORS[i % REF_COLORS.len()]),
+                        );
+                    }
+                }
+                let pts: PlotPoints = live
+                    .iter()
+                    .filter(|p| now - p.f0_t <= window && p.f0.is_finite() && p.db >= self.gate.live_db)
+                    .map(|p| [p.f0_t - now, p.f0])
+                    .collect();
+                plot.points(Points::new("F0", pts).radius(2.0).color(Color32::from_rgb(250, 200, 60)));
+            });
+    }
+
     fn time_track(&self, ui: &mut egui::Ui) {
         let live = self.live_points();
         let now = live.last().map(|p| p.t).unwrap_or(0.0);
@@ -355,7 +399,8 @@ impl eframe::App for App {
         });
         egui::CentralPanel::default().show(ui, |ui| {
             let h = ui.available_height();
-            self.vowel_chart(ui, h * 0.68);
+            self.vowel_chart(ui, h * 0.55);
+            self.f0_track(ui, h * 0.18);
             self.time_track(ui);
         });
     }

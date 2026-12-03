@@ -1,5 +1,6 @@
 //! Reference recordings: whole-file Praat-equivalent analysis, kept as per-frame points.
 
+use formant::pitch::{sound_to_pitch_filtered_ac, FilteredAcParams};
 use formant::{sound_to_formant_burg, BurgParams, Sound};
 
 #[derive(Clone, Debug)]
@@ -13,6 +14,8 @@ pub struct Reference {
     pub name: String,
     pub frames: Vec<RefFrame>,
     pub visible: bool,
+    /// Voiced F0 values (Hz) of the whole file.
+    pub f0: Vec<f64>,
     /// Kept so the analysis can be redone when the formant ceiling changes.
     sound: Sound,
 }
@@ -24,9 +27,12 @@ impl Reference {
             name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             frames: Vec::new(),
             visible: true,
+            f0: Vec::new(),
             sound,
         };
         r.reanalyze(params);
+        let pitch = sound_to_pitch_filtered_ac(&r.sound, &FilteredAcParams::default());
+        r.f0 = (0..pitch.frames.len()).filter_map(|i| pitch.value(i)).collect();
         Ok(r)
     }
 

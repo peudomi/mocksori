@@ -53,3 +53,43 @@ pub fn analyze_tail(tail: &[f64], sampling_frequency: f64, cfg: &TailConfig) -> 
         frame: formant.frames[best].clone(),
     })
 }
+
+/// Tail analysis for F0, same idea as [`analyze_tail`]. The path finder (Viterbi) only sees the
+/// chunk, so frames near the end lack future context; `lag_seconds` trades latency for stability.
+#[derive(Clone, Copy, Debug)]
+pub struct PitchTailConfig {
+    pub params: crate::pitch::FilteredAcParams,
+    pub chunk_seconds: f64,
+    pub lag_seconds: f64,
+}
+
+impl Default for PitchTailConfig {
+    fn default() -> Self {
+        Self {
+            params: crate::pitch::FilteredAcParams::default(),
+            chunk_seconds: 0.3,
+            lag_seconds: 0.06,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PitchTailFrame {
+    pub age: f64,
+    /// F0 in Hz, `None` if unvoiced.
+    pub f0: Option<f64>,
+}
+
+pub fn analyze_tail_pitch(tail: &[f64], sampling_frequency: f64, cfg: &PitchTailConfig) -> Option<PitchTailFrame> {
+    let n = (cfg.chunk_seconds * sampling_frequency).round() as usize;
+    if tail.len() < n || n == 0 {
+        return None;
+    }
+    let sound = Sound::from_samples(tail[tail.len() - n..].to_vec(), sampling_frequency);
+    let pitch = crate::pitch::sound_to_pitch_filtered_ac(&sound, &cfg.params);
+    let target = sound.xmax - cfg.lag_seconds;
+    let (best, t) = (0..pitch.frames.len())
+        .map(|i| (i, pitch.frame_time(i)))
+        .min_by(|a, b| (a.1 - target).abs().total_cmp(&(b.1 - target).abs()))?;
+    Some(PitchTailFrame { age: sound.xmax - t, f0: pitch.value(best) })
+}

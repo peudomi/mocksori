@@ -46,7 +46,7 @@ fn check(name: &str) -> (f64, f64) {
 fn voiced_files_match_praat() {
     // Praat's reference values are printed with ~15 significant digits; 1e-5 Hz is far below
     // anything audible and well above the observed ~1e-7 Hz agreement.
-    for name in ["male_44k", "female_44k", "glide_16k", "low_5500", "same_11k"] {
+    for name in ["male_44k", "female_44k", "glide_16k", "low_5500", "same_11k", "hard_44k"] {
         let (df, db) = check(name);
         assert!(df < 1e-5 && db < 1e-5, "{name}: dF={df:e} dB={db:e}");
     }
